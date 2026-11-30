@@ -33,8 +33,10 @@
     core = window.createCore(P);
     // نسخ احتياطي محلي (Cache Storage) — آخر 14
     const R = (m, p, fn, o = {}) => core.routes.push({ m, parts: p.split('/').filter(Boolean), fn, pub: !!o.pub, admin: !!o.admin, raw: !!o.raw });
+    // نسخة من غير التوكن: ملف النسخة الاحتياطية بيتحمّل وبيتشال من الجهاز، فمش لازم يشيل سر
+    const cleanExport = () => { const cp = new SQL.Database(sdb.export()); try { cp.run("UPDATE app_settings SET value='' WHERE key='gh_token'"); cp.run('VACUUM'); return cp.export(); } finally { cp.close(); } };
     const send = (res, c, o) => { res.writeHead(c, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(o)); };
-    R('POST', '/api/backup/now', async (c) => { await save(); const n = `backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`; const ca = await caches.open('tm-backups'); await ca.put(location.origin + '/__bk/' + n, new Response(sdb.export())); const ks = (await ca.keys()).map(k => k.url).sort(); while (ks.length > 14) await ca.delete(ks.shift()); send(c.res, 200, { file: n }); }, { admin: true });
+    R('POST', '/api/backup/now', async (c) => { await save(); const n = `backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`; const ca = await caches.open('tm-backups'); await ca.put(location.origin + '/__bk/' + n, new Response(cleanExport())); const ks = (await ca.keys()).map(k => k.url).sort(); while (ks.length > 14) await ca.delete(ks.shift()); send(c.res, 200, { file: n }); }, { admin: true });
     R('GET', '/api/backup/list', async (c) => { const ca = await caches.open('tm-backups'); const out = []; for (const k of await ca.keys()) { const r = await ca.match(k); out.push({ name: k.url.split('/').pop(), size: +(r.headers.get('content-length') || (await r.clone().arrayBuffer()).byteLength) }); } send(c.res, 200, out.sort((a, b) => b.name.localeCompare(a.name))); }, { admin: true });
     R('GET', '/api/backup/download/:name', async (c, n) => { const ca = await caches.open('tm-backups'); const r = await ca.match(location.origin + '/__bk/' + n); if (!r) return send(c.res, 404, { error: 'مش موجود' }); c.res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); c.res.end(new Uint8Array(await r.arrayBuffer())); }, { admin: true });
     if (fresh) await save();
